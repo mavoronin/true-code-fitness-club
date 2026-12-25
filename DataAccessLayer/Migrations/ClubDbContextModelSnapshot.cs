@@ -60,6 +60,12 @@ namespace DataAccessLayer.Migrations
 
                     b.HasIndex("RoomId");
 
+                    b.HasIndex("StartsAt", "Id")
+                        .HasFilter("NOT is_cancelled");
+
+                    b.HasIndex("RoomId", "StartsAt", "Id")
+                        .HasFilter("NOT is_cancelled");
+
                     b.ToTable("classes", (string)null);
                 });
 
@@ -84,6 +90,10 @@ namespace DataAccessLayer.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<int?>("RefundedVisits")
+                        .HasColumnType("integer")
+                        .HasColumnName("refunded_visits");
+
                     b.Property<int>("Seats")
                         .HasColumnType("integer")
                         .HasColumnName("seats");
@@ -103,7 +113,65 @@ namespace DataAccessLayer.Migrations
 
                     b.HasIndex("UserId");
 
-                    b.ToTable("enrollments", (string)null);
+                    b.HasIndex("ClassId", "UserId")
+                        .HasFilter("status = 'active'");
+
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("ClassId", "UserId"), new[] { "Seats" });
+
+                    b.ToTable("enrollments", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_enrollments_refund", "(status = 'active' AND cancelled_at IS NULL AND refunded_visits IS NULL) OR (status = 'cancelled' AND cancelled_at IS NOT NULL AND refunded_visits IS NOT NULL AND refunded_visits IN (0, seats))");
+
+                            t.HasCheckConstraint("ck_enrollments_seats", "seats > 0");
+                        });
+                });
+
+            modelBuilder.Entity("DataAccessLayer.Entities.IdempotencyRecord", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<byte[]>("KeyHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("key_hash");
+
+                    b.Property<string>("Operation")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("operation");
+
+                    b.Property<byte[]>("RequestHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("request_hash");
+
+                    b.Property<string>("ResponseJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("response_json");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Operation", "KeyHash", "RequestHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_idempotency_request");
+
+                    b.ToTable("idempotency_records", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_idempotency_hashes", "octet_length(key_hash) = 32 AND octet_length(request_hash) = 32");
+                        });
                 });
 
             modelBuilder.Entity("DataAccessLayer.Entities.Pass", b =>
@@ -131,7 +199,10 @@ namespace DataAccessLayer.Migrations
 
                     b.HasIndex("UserId");
 
-                    b.ToTable("passes", (string)null);
+                    b.ToTable("passes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_passes_balance", "remaining_visits >= 0");
+                        });
                 });
 
             modelBuilder.Entity("DataAccessLayer.Entities.Room", b =>
@@ -186,6 +257,65 @@ namespace DataAccessLayer.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("DataAccessLayer.Entities.WaitlistEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("ClassId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("class_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<long?>("EnrollmentId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("enrollment_id");
+
+                    b.Property<int>("Seats")
+                        .HasColumnType("integer")
+                        .HasColumnName("seats");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("ClassId", "UserId")
+                        .IsUnique()
+                        .HasFilter("status = 'waiting'");
+
+                    b.HasIndex("ClassId", "CreatedAt", "Id")
+                        .HasFilter("status = 'waiting'");
+
+                    b.HasIndex("EnrollmentId", "ClassId", "UserId")
+                        .IsUnique()
+                        .HasFilter("enrollment_id IS NOT NULL");
+
+                    b.ToTable("waitlist_entries", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_waitlist_promotion", "(status = 'promoted') = (enrollment_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_waitlist_seats", "seats > 0");
+
+                            t.HasCheckConstraint("ck_waitlist_status", "status IN ('waiting', 'promoted', 'cancelled', 'rejected', 'expired', 'class-cancelled')");
+                        });
+                });
+
             modelBuilder.Entity("DataAccessLayer.Entities.Class", b =>
                 {
                     b.HasOne("DataAccessLayer.Entities.Room", "Room")
@@ -214,6 +344,15 @@ namespace DataAccessLayer.Migrations
                     b.Navigation("Class");
                 });
 
+            modelBuilder.Entity("DataAccessLayer.Entities.IdempotencyRecord", b =>
+                {
+                    b.HasOne("DataAccessLayer.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("DataAccessLayer.Entities.Pass", b =>
                 {
                     b.HasOne("DataAccessLayer.Entities.User", null)
@@ -221,6 +360,29 @@ namespace DataAccessLayer.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("DataAccessLayer.Entities.WaitlistEntry", b =>
+                {
+                    b.HasOne("DataAccessLayer.Entities.Class", null)
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DataAccessLayer.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DataAccessLayer.Entities.Enrollment", "Enrollment")
+                        .WithOne()
+                        .HasForeignKey("DataAccessLayer.Entities.WaitlistEntry", "EnrollmentId", "ClassId", "UserId")
+                        .HasPrincipalKey("DataAccessLayer.Entities.Enrollment", "Id", "ClassId", "UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Enrollment");
                 });
 
             modelBuilder.Entity("DataAccessLayer.Entities.Class", b =>

@@ -160,16 +160,16 @@ public static class DatabaseSeeder
                 pass.RemainingVisits -= seats;
             }
 
+            DateTime? cancelledAt = cancelled ? CancelledBetween(createdAt, scheduledClass.StartsAt, random) : null;
             enrollments.Add(new Enrollment
             {
                 UserId = user.Id,
                 ClassId = scheduledClass.Id,
                 Seats = seats,
-                Status = cancelled ? "cancelled" : "active",
+                Status = cancelled ? EnrollmentStatus.Cancelled : EnrollmentStatus.Active,
                 CreatedAt = createdAt,
-                CancelledAt = cancelled
-                    ? CancelledBetween(createdAt, scheduledClass.StartsAt, random)
-                    : null
+                CancelledAt = cancelledAt,
+                RefundedVisits = HistoricalRefund(scheduledClass, seats, cancelledAt)
             });
         }
 
@@ -207,7 +207,7 @@ public static class DatabaseSeeder
                     UserId = donor.UserId,
                     ClassId = scheduledClass.Id,
                     Seats = seats,
-                    Status = "active",
+                    Status = EnrollmentStatus.Active,
                     CreatedAt = CreatedBefore(scheduledClass.StartsAt, now, random),
                     CancelledAt = null
                 });
@@ -244,7 +244,7 @@ public static class DatabaseSeeder
                     UserId = donor.UserId,
                     ClassId = scheduledClass.Id,
                     Seats = 1,
-                    Status = "active",
+                    Status = EnrollmentStatus.Active,
                     CreatedAt = CreatedBefore(scheduledClass.StartsAt, now, random),
                     CancelledAt = null
                 });
@@ -253,6 +253,17 @@ public static class DatabaseSeeder
 
         await dbContext.Enrollments.AddRangeAsync(enrollments, ct);
         await dbContext.SaveChangesAsync(ct);
+    }
+
+    private static int? HistoricalRefund(Class scheduledClass, int seats, DateTime? cancelledAt)
+    {
+        if (cancelledAt == null)
+        {
+            return null;
+        }
+
+        // решение: точное время отмены клубом неизвестно. Восстанавливаем возврат без пересчёта остатка.
+        return scheduledClass.IsCancelled || cancelledAt <= scheduledClass.StartsAt.AddHours(-2) ? seats : 0;
     }
 
     private static DateTime CreatedBefore(DateTime startsAt, DateTime now, Random random)

@@ -1,3 +1,5 @@
+using DataAccessLayer;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using StackExchange.Redis;
 
@@ -14,11 +16,11 @@ public static class TestDatabase
     private static readonly string ServerConnectionString =
         Environment.GetEnvironmentVariable("TEST_POSTGRES") ?? DefaultServerConnectionString;
 
-    private static string? _databaseName;
-
     public static string PostgresConnectionString { get; private set; } = null!;
 
     public static string RedisConnectionString { get; private set; } = null!;
+
+    public static string RedisPrefix { get; } = $"club_tests:{Guid.NewGuid():N}:";
 
     [AssemblyInitialize]
     public static async Task InitializeAsync(TestContext testContext)
@@ -26,51 +28,85 @@ public static class TestDatabase
         RedisConnectionString =
             Environment.GetEnvironmentVariable("TEST_REDIS") ?? DefaultRedisConnectionString;
 
-        _databaseName = $"club_tests_{Guid.NewGuid():N}";
+        PostgresConnectionString = await CreateDatabaseAsync();
+    }
+
+    internal static async Task InNewDatabaseAsync(Func<ClubDbContext, Task> test)
+    {
+        var connectionString = await CreateDatabaseAsync();
+        try
+        {
+            var options = new DbContextOptionsBuilder<ClubDbContext>().UseNpgsql(connectionString).Options;
+            await using var db = new ClubDbContext(options);
+            await test(db);
+        }
+        finally
+        {
+            await DropDatabaseAsync(connectionString);
+        }
+    }
+
+    private static async Task<string> CreateDatabaseAsync()
+    {
+        var databaseName = $"club_tests_{Guid.NewGuid():N}";
 
         await using var connection = new NpgsqlConnection(ServerConnectionString);
         await connection.OpenAsync();
 
         await using var command = connection.CreateCommand();
-        command.CommandText = $"CREATE DATABASE \"{_databaseName}\"";
+        command.CommandText = $"CREATE DATABASE \"{databaseName}\"";
         await command.ExecuteNonQueryAsync();
-
-        PostgresConnectionString = new NpgsqlConnectionStringBuilder(ServerConnectionString)
-        {
-            Database = _databaseName
-        }.ConnectionString;
-
-        await FlushCacheAsync();
+        return new NpgsqlConnectionStringBuilder(ServerConnectionString) { Database = databaseName }.ConnectionString;
     }
 
-    private static async Task FlushCacheAsync()
+    private static async Task DeleteRunKeysAsync()
     {
-        var options = ConfigurationOptions.Parse(RedisConnectionString);
-        options.AllowAdmin = true;
-
-        using var connection = await ConnectionMultiplexer.ConnectAsync(options);
+        using var connection = await ConnectionMultiplexer.ConnectAsync(RedisConnectionString);
+        var database = connection.GetDatabase();
 
         foreach (var endpoint in connection.GetEndPoints())
         {
-            await connection.GetServer(endpoint).FlushDatabaseAsync(options.DefaultDatabase ?? 0);
+            var server = connection.GetServer(endpoint);
+            if (server.IsReplica)
+            {
+                continue;
+            }
+
+            await foreach (var key in server.KeysAsync(database.Database, RedisPrefix + "*"))
+            {
+                await database.KeyDeleteAsync(key);
+            }
         }
     }
 
     [AssemblyCleanup]
     public static async Task CleanupAsync()
     {
-        if (_databaseName == null)
+        if (PostgresConnectionString == null)
         {
             return;
         }
 
-        NpgsqlConnection.ClearAllPools();
+        try
+        {
+            await DeleteRunKeysAsync();
+        }
+        finally
+        {
+            await DropDatabaseAsync(PostgresConnectionString);
+        }
+    }
+
+    private static async Task DropDatabaseAsync(string connectionString)
+    {
+        await using var testConnection = new NpgsqlConnection(connectionString);
+        NpgsqlConnection.ClearPool(testConnection);
 
         await using var connection = new NpgsqlConnection(ServerConnectionString);
         await connection.OpenAsync();
 
         await using var command = connection.CreateCommand();
-        command.CommandText = $"DROP DATABASE IF EXISTS \"{_databaseName}\" WITH (FORCE)";
+        command.CommandText = $"DROP DATABASE IF EXISTS \"{testConnection.Database}\" WITH (FORCE)";
         await command.ExecuteNonQueryAsync();
     }
 }

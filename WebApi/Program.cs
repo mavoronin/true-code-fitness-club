@@ -1,16 +1,16 @@
-using System.Text;
+using Application;
 using Common.Caching;
 using DataAccessLayer;
 using DataAccessLayer.Entities;
 using DataAccessLayer.Seeding;
 using DataAccessLayer.UnitOfWork;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
 using StackExchange.Redis;
 using WebApi.Auth;
 using WebApi.Middleware;
+using WebApi.RateLimiting;
+using WebApi.Waitlist;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,10 +21,18 @@ builder.Host.UseDefaultServiceProvider(options =>
 });
 
 builder.Services.AddControllers();
+builder.Services.AddApplication();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.InferSecuritySchemes();
+    options.OperationFilter<BearerSecurityOperationFilter>();
+});
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
+builder.Services.AddBookingRateLimiting();
+builder.Services.AddWaitlistExpiration();
 
 builder.Services.AddDbContext<ClubDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Postgres")));
@@ -39,38 +47,23 @@ builder.Services.AddSingleton<ICacheService>(provider =>
 
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 
-var jwtOptions = builder.Configuration.GetSection("Jwt").Get<JwtOptions>()!;
-
-builder.Services.AddSingleton(jwtOptions);
-builder.Services.AddSingleton<AccessTokenService>();
-
-builder.Services
-    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidateAudience = true,
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true,
-            ValidIssuer = jwtOptions.Issuer,
-            ValidAudience = jwtOptions.Audience,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.Key)),
-            ClockSkew = TimeSpan.Zero
-        };
-    });
-
+builder.Services.AddJwtAuthentication(builder.Configuration);
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
+// решение: время клиента фиксируем до проверок. Задержка при ожидании блокировки не меняет право на возврат.
+app.UseMiddleware<RequestTimeMiddleware>();
+
 app.UseSwagger();
 app.UseSwaggerUI();
 
+app.UseRouting();
 app.UseAuthentication();
+// решение: проверяем лимит до проверки роли. Запрос с ответом 403 тоже расходует лимит пользователя.
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();

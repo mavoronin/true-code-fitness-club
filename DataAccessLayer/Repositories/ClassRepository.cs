@@ -17,4 +17,9 @@ public class ClassRepository : GenericRepository<Class>, IClassRepository
             .Include(x => x.Enrollments)
             .FirstOrDefaultAsync(x => x.Id == id, ct);
     }
+
+    // решение: сначала блокируем занятие. Отдельный запрос занятых мест видит изменения после ожидания.
+    public Task<Class?> LockAsync(long id, CancellationToken ct = default) =>
+        _dbSet.FromSql($"SELECT * FROM classes WHERE id = {id} FOR UPDATE")
+            .IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(ct);
 }
