@@ -103,4 +103,65 @@ public class LeaveWaitlistTests
             (await club.Db.Enrollments.SingleAsync(x => x.ClassId == session.Id)).Id.ShouldBe(booking);
             (await club.BalanceAsync(second)).ShouldBe(1);
         });
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public Task PromotionAndExitSerializeInEitherOrderAndReplayKeepsTheOriginalThirdPosition(bool exitFirst) =>
+        InClubAsync(async club =>
+        {
+            var owner = await club.MemberAsync(101, 3);
+            var first = await club.MemberAsync(102, 1);
+            var second = await club.MemberAsync(103, 1);
+            var third = await club.MemberAsync(104, 1);
+            var session = await club.ClassAsync(3);
+            var booking = await BookAsync(owner, session, 3);
+            await WaitAsync(first, session, 1);
+            await WaitAsync(second, session, 1);
+            var body = new { classId = session.Id, seats = 1 };
+            const string join = "/enrollments/waitlist";
+            var initial = await CreatedAsync(third.Client, join, body, "third");
+            initial.GetProperty("position").GetInt32().ShouldBe(3);
+            var id = initial.GetProperty("id").GetInt64();
+
+            Task<HttpResponseMessage> Cancel() => PostAsync(owner.Client, $"/enrollments/{booking}/cancel", null);
+            Task<HttpResponseMessage> Exit() => PostAsync(third.Client, Path(id), null);
+            var responses = exitFirst
+                ? await BookingRace.InOrderAsync(club, session.Id, Exit, Cancel)
+                : await BookingRace.InOrderAsync(club, session.Id, Cancel, Exit);
+            using var cancelled = responses[exitFirst ? 1 : 0];
+            using var left = responses[exitFirst ? 0 : 1];
+            (await cancelled.ReadJsonAsync(HttpStatusCode.OK)).GetProperty("refundedVisits").GetInt32().ShouldBe(3);
+            if (exitFirst)
+            {
+                AssertLeft(await left.ReadJsonAsync(HttpStatusCode.OK), id);
+            }
+            else
+            {
+                var problem = await left.ReadJsonAsync(HttpStatusCode.Conflict);
+                problem.GetProperty("reason").GetString().ShouldBe("waitlist-promoted");
+            }
+
+            var target = await club.Db.WaitlistEntries.SingleAsync(x => x.Id == id);
+            target.Status.ShouldBe(exitFirst ? "cancelled" : "promoted");
+            var active = await club.Db.Enrollments.Where(x => x.ClassId == session.Id && x.Status == "active").ToArrayAsync();
+            active.Length.ShouldBe(exitFirst ? 2 : 3);
+            (active.SingleOrDefault(x => x.UserId == third.Id)?.Id).ShouldBe(target.EnrollmentId);
+            (await club.BalanceAsync(third)).ShouldBe(exitFirst ? 1 : 0);
+            (await club.BalanceAsync(first)).ShouldBe(0);
+            (await club.BalanceAsync(second)).ShouldBe(0);
+            var snapshot = await club.SnapshotAsync();
+            if (exitFirst)
+            {
+                AssertLeft(await UpdatedAsync(third.Client, Path(id)), id);
+            }
+            else
+            {
+                await club.RejectedAsync(third.Client, Path(id), null, HttpStatusCode.Conflict, "waitlist-promoted");
+            }
+
+            var replay = await CreatedAsync(third.Client, join, body, "third");
+            replay.GetRawText().ShouldBe(initial.GetRawText());
+            (await club.SnapshotAsync()).ShouldBe(snapshot);
+        });
 }

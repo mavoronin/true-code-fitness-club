@@ -90,6 +90,26 @@ public class CreateEnrollmentTests
         });
 
     [TestMethod]
+    public Task ReplayReturnsTheOriginalBookingAfterCancellationPassExpiryAndClassStart() =>
+        InClubAsync(async club =>
+        {
+            var member = await club.MemberAsync(101, 1);
+            var session = await club.ClassAsync(1, club.Now.AddHours(1));
+            var body = new { classId = session.Id, seats = 1 };
+            var first = await CreatedAsync(member.Client, Path, body, "booking");
+            var id = first.GetProperty("id").GetInt64();
+            var cancelled = await UpdatedAsync(member.Client, $"/enrollments/{id}/cancel");
+            cancelled.GetProperty("status").GetString().ShouldBe("cancelled");
+            (await club.BalanceAsync(member)).ShouldBe(0);
+            club.Factory.Clock.Advance(TimeSpan.FromDays(3));
+
+            var before = await club.SnapshotAsync();
+            var replay = await CreatedAsync(member.Client, Path, body, "booking");
+            replay.GetRawText().ShouldBe(first.GetRawText());
+            (await club.SnapshotAsync()).ShouldBe(before);
+        });
+
+    [TestMethod]
     [DataRow("same")]
     [DataRow("capacity-exceeded")]
     [DataRow("pass-exhausted")]

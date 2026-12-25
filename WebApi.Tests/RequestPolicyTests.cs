@@ -18,6 +18,72 @@ namespace WebApi.Tests;
 public class RequestPolicyTests
 {
     [TestMethod]
+    public async Task SwaggerDescribesBookingAuthorizationParametersAndResponses()
+    {
+        await using var app = new ApiApplicationFactory();
+        using var client = app.CreateClient();
+        var document = await client.GetFromJsonAsync<JsonElement>("/swagger/v1/swagger.json");
+        var scheme = document.GetProperty("components").GetProperty("securitySchemes").GetProperty("Bearer");
+        scheme.GetProperty("type").GetString().ShouldBe("http");
+        scheme.GetProperty("scheme").GetString().ShouldBe("bearer");
+        var paths = document.GetProperty("paths");
+        paths.GetProperty("/auth/login").GetProperty("post").TryGetProperty("security", out _).ShouldBeFalse();
+
+        JsonElement Check(string method, string path, params string[] statuses)
+        {
+            var operation = paths.GetProperty(path).GetProperty(method);
+            var security = operation.GetProperty("security").EnumerateArray().Single();
+            security.GetProperty("Bearer").GetArrayLength().ShouldBe(0);
+            var responses = operation.GetProperty("responses");
+            var expected = statuses.Concat(["400", "401", "429", "500", "503"]);
+            responses.EnumerateObject().Select(x => x.Name).Order().ShouldBe(expected.Order(), path);
+            return operation;
+        }
+
+        static Dictionary<string, JsonElement> Parameters(JsonElement operation, params string[] names)
+        {
+            var parameters = operation.GetProperty("parameters").EnumerateArray()
+                .ToDictionary(x => x.GetProperty("name").GetString()!);
+            parameters.Keys.Order().ShouldBe(names.Order());
+            return parameters;
+        }
+
+        static JsonElement Required(JsonElement parameter, string location)
+        {
+            parameter.GetProperty("in").GetString().ShouldBe(location);
+            parameter.GetProperty("required").GetBoolean().ShouldBeTrue();
+            return parameter.GetProperty("schema");
+        }
+
+        foreach (var path in new[] { "/enrollments", "/enrollments/waitlist" })
+        {
+            var create = Check("post", path, "201", "404", "409", "415");
+            Required(Parameters(create, "Idempotency-Key")["Idempotency-Key"], "header");
+        }
+
+        var card = Parameters(Check("get", "/enrollments/{id}", "200", "404"), "id");
+        Required(card["id"], "path").GetProperty("format").GetString().ShouldBe("int64");
+        Check("post", "/enrollments/{id}/seats", "200", "404", "409", "415");
+        Check("post", "/enrollments/{id}/cancel", "200", "404", "409");
+        Check("post", "/enrollments/waitlist/{id}/cancel", "200", "404", "409");
+
+        var schedule = Parameters(Check("get", "/schedule", "200"), "from", "to", "roomId", "limit", "continuationToken");
+        var load = Parameters(Check("get", "/analytics/load", "200", "403"), "from", "to", "roomId");
+        foreach (var name in new[] { "from", "to" })
+        {
+            Required(schedule[name], "query").GetProperty("format").GetString().ShouldBe("date-time");
+            Required(load[name], "query").GetProperty("format").GetString().ShouldBe("date");
+        }
+
+        schedule["roomId"].GetProperty("schema").GetProperty("format").GetString().ShouldBe("int64");
+        load["roomId"].GetProperty("schema").GetProperty("format").GetString().ShouldBe("int64");
+        var limit = schedule["limit"].GetProperty("schema");
+        limit.GetProperty("format").GetString().ShouldBe("int32");
+        limit.GetProperty("default").GetInt32().ShouldBe(20);
+        schedule["continuationToken"].GetProperty("schema").GetProperty("type").GetString().ShouldBe("string");
+    }
+
+    [TestMethod]
     public void MomentsNormalizeOffsetsAndDatesRejectTimes()
     {
         var expected = new DateTime(2026, 9, 21, 22, 0, 0, DateTimeKind.Utc);

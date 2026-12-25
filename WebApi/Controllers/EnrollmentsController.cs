@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net.Mime;
 using Application.Enrollments;
+using Application.Enrollments.CancelEnrollment;
 using Application.Enrollments.ChangeSeats;
 using Application.Enrollments.CreateEnrollment;
 using Application.Enrollments.GetEnrollment;
@@ -57,6 +58,18 @@ public sealed class EnrollmentsController : BaseApiController
         CancellationToken ct)
     {
         var command = new ChangeSeatsCommand(CurrentUserId, id, body.Seats, RequestedAt);
+        return Respond(await handler.HandleAsync(command, ct));
+    }
+
+    [HttpPost("{id}/cancel")]
+    [ProducesResponseType<EnrollmentCancelled>(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, MediaTypeNames.Application.ProblemJson)]
+    public async Task<IActionResult> Cancel(
+        [FromRoute] long id,
+        [FromServices] ICommandHandler<CancelEnrollmentCommand, Result<EnrollmentCancelled>> handler,
+        CancellationToken ct)
+    {
+        var command = new CancelEnrollmentCommand(CurrentUserId, id, RequestedAt);
         return Respond(await handler.HandleAsync(command, ct));
     }
 }

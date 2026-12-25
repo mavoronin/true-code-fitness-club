@@ -12,6 +12,40 @@ public class JoinWaitlistTests
     private const string Path = "/enrollments/waitlist";
 
     [TestMethod]
+    public Task ASlowerServerCannotMoveALaterArrivalAheadOfTheFirstGroup() =>
+        InClubAsync(async club =>
+        {
+            await using var slower = new ApiApplicationFactory
+            {
+                PostgresConnectionString = club.Factory.PostgresConnectionString,
+                RedisPrefix = club.Factory.RedisPrefix,
+                Clock = new FakeTimeProvider(club.Factory.Clock.GetUtcNow().AddSeconds(-1))
+            };
+            var owner = await club.MemberAsync(101, 1);
+            var first = await club.MemberAsync(102, 1);
+            var second = await new BookingClub(slower, club.Db).MemberAsync(103, 1);
+            var session = await club.ClassAsync(1);
+            var booking = await BookAsync(owner, session, 1);
+            var body = new { classId = session.Id, seats = 1 };
+
+            var earlier = await CreatedAsync(first.Client, Path, body, "first");
+            var later = await CreatedAsync(second.Client, Path, body, "second");
+            await UpdatedAsync(owner.Client, $"/enrollments/{booking}/cancel");
+
+            var winner = await club.Db.Enrollments.SingleAsync(x =>
+                x.ClassId == session.Id && x.Status == EnrollmentStatus.Active);
+            var positions = (earlier.GetProperty("position").GetInt32(), later.GetProperty("position").GetInt32());
+            positions.ShouldBe((1, 2));
+            later.GetProperty("createdAt").GetDateTime().ShouldBe(earlier.GetProperty("createdAt").GetDateTime());
+            winner.UserId.ShouldBe(first.Id);
+            (await club.BalanceAsync(first)).ShouldBe(0);
+            (await club.BalanceAsync(second)).ShouldBe(1);
+            var queue = await club.Db.WaitlistEntries.OrderBy(x => x.Id).ToArrayAsync();
+            queue.Select(x => x.Status).ShouldBe(["promoted", "waiting"]);
+            queue[0].EnrollmentId.ShouldBe(winner.Id);
+        });
+
+    [TestMethod]
     public Task TiedPositionsUseIdsAndIgnoreEndedRequestsWithoutReservingSeatsOrVisits() =>
         InClubAsync(async club =>
         {
