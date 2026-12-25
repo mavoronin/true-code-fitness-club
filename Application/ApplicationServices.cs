@@ -1,3 +1,4 @@
+using Application.Analytics.GetRoomLoad;
 using Application.Schedule.GetSchedule;
 using Application.Shared;
 using Application.Shared.Validation;
@@ -13,6 +14,7 @@ public static class ApplicationServices
     {
         services.AddValidatorsFromAssembly(typeof(ApplicationServices).Assembly, includeInternalTypes: true);
         services.AddQuery<GetScheduleQuery, SchedulePage, GetScheduleHandler>();
+        services.AddQuery<GetRoomLoadQuery, RoomLoadReport, GetRoomLoadHandler>();
         return services;
     }
 
