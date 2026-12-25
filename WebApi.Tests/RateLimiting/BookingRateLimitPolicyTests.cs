@@ -61,6 +61,42 @@ public class BookingRateLimitPolicyTests
         }
     }
 
+    [TestMethod]
+    public async Task ScheduleAppliesTheConfiguredLimitAndWindow()
+    {
+        await using var factory = new ApiApplicationFactory();
+        await using var app = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["RateLimit:PermitLimit"] = "1",
+                    ["RateLimit:Window"] = "00:00:30"
+                })));
+        const string email = "user001@club.test";
+        using var member = await factory.LoginAsync(email);
+        using var client = app.CreateClient();
+        const string path = "/schedule?from=2030-03-07T10:00Z&to=2030-03-08T10:00Z";
+
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            using var anonymous = await client.GetAsync(path);
+            anonymous.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        }
+
+        client.DefaultRequestHeaders.Authorization = member.DefaultRequestHeaders.Authorization;
+        using var first = await client.GetAsync(path);
+        first.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using var denied = await client.GetAsync(path);
+        await denied.ReadProblemAsync(HttpStatusCode.TooManyRequests);
+
+        await using var db = factory.CreateDb();
+        var userId = await db.Users.Where(x => x.Email == email).Select(x => x.Id).SingleAsync();
+        var key = factory.RedisPrefix + userId;
+        var database = app.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+        var entry = (await database.SortedSetRangeByRankWithScoresAsync(key)).Single();
+        ((long)await database.ExecuteAsync("PEXPIRETIME", key)).ShouldBe(((long)entry.Score + 999) / 1000 + 30_000);
+    }
+
     private static IServiceCollection CreateServices(IConfiguration configuration) =>
         new ServiceCollection()
             .AddLogging()

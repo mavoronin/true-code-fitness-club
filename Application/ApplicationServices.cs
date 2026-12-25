@@ -1,3 +1,4 @@
+using Application.Schedule.GetSchedule;
 using Application.Shared;
 using Application.Shared.Validation;
 using Common.Messaging;
@@ -11,6 +12,7 @@ public static class ApplicationServices
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
         services.AddValidatorsFromAssembly(typeof(ApplicationServices).Assembly, includeInternalTypes: true);
+        services.AddQuery<GetScheduleQuery, SchedulePage, GetScheduleHandler>();
         return services;
     }
 

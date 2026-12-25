@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using WebApi.Auth;
 using WebApi.Requests;
+using WebApi.Tests.Queries;
 
 namespace WebApi.Tests;
 
@@ -49,5 +50,37 @@ public class RequestPolicyTests
         date.ShouldBe(new DateOnly(2026, 9, 22));
         QueryDates.TryParseDate("2026-9-22", out _).ShouldBeFalse();
         QueryDates.TryParseDate("2026-09-22T00:00:00Z", out _).ShouldBeFalse();
+    }
+
+    [TestMethod]
+    public async Task LoginAndJwtValidationUseOnlyAnUnambiguousUserId()
+    {
+        await using var factory = new QueryApplicationFactory();
+        using var client = factory.CreateClient();
+        const string email = QueryApplicationFactory.Member;
+        using var failed = await client.PostAsJsonAsync("/auth/login", new { email, password = Guid.NewGuid() });
+        failed.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+
+        using var loggedIn = await factory.LoginAsync(email);
+        const string schedule = "/schedule?from=2030-03-07T10:00Z&to=2030-03-08T10:00Z";
+        await factory.GetAsync(loggedIn, schedule);
+        await factory.ShouldRejectAsync(client, schedule, HttpStatusCode.Unauthorized);
+        var jwt = factory.Services.GetRequiredService<JwtOptions>();
+
+        string Token(params string[] ids)
+        {
+            var credentials = new SigningCredentials(
+                new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Key)), SecurityAlgorithms.HmacSha256);
+            return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+                jwt.Issuer, jwt.Audience, ids.Select(id => new Claim(ClaimTypes.NameIdentifier, id)),
+                expires: DateTime.UtcNow.AddMinutes(2), signingCredentials: credentials));
+        }
+
+        var tampered = loggedIn.DefaultRequestHeaders.Authorization!.Parameter + "x";
+        foreach (var token in new[] { tampered, Token(), Token("abc"), Token("1", "2") })
+        {
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            await factory.ShouldRejectAsync(client, schedule, HttpStatusCode.Unauthorized);
+        }
     }
 }
