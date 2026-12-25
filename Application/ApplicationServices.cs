@@ -1,6 +1,8 @@
 using Application.Analytics.GetRoomLoad;
+using Application.Enrollments.CreateEnrollment;
 using Application.Schedule.GetSchedule;
 using Application.Shared;
+using Application.Shared.Idempotency;
 using Application.Shared.Validation;
 using Common.Messaging;
 using FluentValidation;
@@ -13,6 +15,8 @@ public static class ApplicationServices
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
         services.AddValidatorsFromAssembly(typeof(ApplicationServices).Assembly, includeInternalTypes: true);
+        services.AddScoped<IdempotencyService>();
+        services.AddCommand<CreateEnrollmentCommand, EnrollmentCreated, CreateEnrollmentHandler>();
         services.AddQuery<GetScheduleQuery, SchedulePage, GetScheduleHandler>();
         services.AddQuery<GetRoomLoadQuery, RoomLoadReport, GetRoomLoadHandler>();
         return services;
