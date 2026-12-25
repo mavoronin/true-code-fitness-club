@@ -1,5 +1,7 @@
 using Application.Analytics.GetRoomLoad;
+using Application.Enrollments;
 using Application.Enrollments.CreateEnrollment;
+using Application.Enrollments.GetEnrollment;
 using Application.Schedule.GetSchedule;
 using Application.Shared;
 using Application.Shared.Idempotency;
@@ -19,6 +21,7 @@ public static class ApplicationServices
         services.AddCommand<CreateEnrollmentCommand, EnrollmentCreated, CreateEnrollmentHandler>();
         services.AddQuery<GetScheduleQuery, SchedulePage, GetScheduleHandler>();
         services.AddQuery<GetRoomLoadQuery, RoomLoadReport, GetRoomLoadHandler>();
+        services.AddQuery<GetEnrollmentQuery, EnrollmentCard, GetEnrollmentHandler>();
         return services;
     }
 

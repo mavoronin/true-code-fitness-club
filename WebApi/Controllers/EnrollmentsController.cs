@@ -1,6 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net.Mime;
+using Application.Enrollments;
 using Application.Enrollments.CreateEnrollment;
+using Application.Enrollments.GetEnrollment;
 using Application.Shared;
 using Common.Messaging;
 using Microsoft.AspNetCore.Mvc;
@@ -16,6 +18,18 @@ namespace WebApi.Controllers;
 [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound, MediaTypeNames.Application.ProblemJson)]
 public sealed class EnrollmentsController : BaseApiController
 {
+    // решение: каждый метод получает свой обработчик. При чтении карточки контейнер не создаёт обработчики команд.
+    [HttpGet("{id}")]
+    [ProducesResponseType<EnrollmentCard>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Get(
+        [FromRoute] long id,
+        [FromServices] IQueryHandler<GetEnrollmentQuery, Result<EnrollmentCard>> handler,
+        CancellationToken ct)
+    {
+        var query = new GetEnrollmentQuery(CurrentUserId, id);
+        return Respond(await handler.HandleAsync(query, ct));
+    }
+
     [HttpPost]
     [ProducesResponseType<EnrollmentCreated>(StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, MediaTypeNames.Application.ProblemJson)]
