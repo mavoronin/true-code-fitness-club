@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using StackExchange.Redis;
 using WebApi.Auth;
 using WebApi.Middleware;
+using WebApi.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -29,6 +30,7 @@ builder.Services.AddSwaggerGen(options =>
 });
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
+builder.Services.AddBookingRateLimiting();
 
 builder.Services.AddDbContext<ClubDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Postgres")));
@@ -58,6 +60,8 @@ app.UseSwaggerUI();
 
 app.UseRouting();
 app.UseAuthentication();
+// решение: проверяем лимит до проверки роли. Запрос с ответом 403 тоже расходует лимит пользователя.
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();
