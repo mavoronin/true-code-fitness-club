@@ -10,6 +10,7 @@ using StackExchange.Redis;
 using WebApi.Auth;
 using WebApi.Middleware;
 using WebApi.RateLimiting;
+using WebApi.Waitlist;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -31,6 +32,7 @@ builder.Services.AddSwaggerGen(options =>
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
 builder.Services.AddBookingRateLimiting();
+builder.Services.AddWaitlistExpiration();
 
 builder.Services.AddDbContext<ClubDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Postgres")));

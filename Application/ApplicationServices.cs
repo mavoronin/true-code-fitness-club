@@ -6,6 +6,11 @@ using Application.Schedule.GetSchedule;
 using Application.Shared;
 using Application.Shared.Idempotency;
 using Application.Shared.Validation;
+using Application.Waitlist;
+using Application.Waitlist.ExpireWaitlist;
+using Application.Waitlist.FindExpirationCandidates;
+using Application.Waitlist.JoinWaitlist;
+using Application.Waitlist.LeaveWaitlist;
 using Common.Messaging;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,10 +23,15 @@ public static class ApplicationServices
     {
         services.AddValidatorsFromAssembly(typeof(ApplicationServices).Assembly, includeInternalTypes: true);
         services.AddScoped<IdempotencyService>();
+        services.AddScoped<WaitlistProcessor>();
         services.AddCommand<CreateEnrollmentCommand, EnrollmentCreated, CreateEnrollmentHandler>();
+        services.AddCommand<JoinWaitlistCommand, WaitlistJoined, JoinWaitlistHandler>();
+        services.AddCommand<LeaveWaitlistCommand, WaitlistCancelled, LeaveWaitlistHandler>();
         services.AddQuery<GetScheduleQuery, SchedulePage, GetScheduleHandler>();
         services.AddQuery<GetRoomLoadQuery, RoomLoadReport, GetRoomLoadHandler>();
         services.AddQuery<GetEnrollmentQuery, EnrollmentCard, GetEnrollmentHandler>();
+        services.AddQuery<FindExpirationCandidatesQuery, long[], FindExpirationCandidatesHandler>();
+        services.AddCommand<ExpireWaitlistCommand, int, ExpireWaitlistHandler>();
         return services;
     }
 

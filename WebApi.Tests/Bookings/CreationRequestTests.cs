@@ -9,6 +9,7 @@ public class CreationRequestTests
 {
     [TestMethod]
     [DataRow("/enrollments")]
+    [DataRow("/enrollments/waitlist")]
     public Task MissingBodyAndUnsupportedContentTypeHaveDifferentResponses(string path) =>
         InClubAsync(async club =>
         {
@@ -22,6 +23,7 @@ public class CreationRequestTests
 
     [TestMethod]
     [DataRow("/enrollments")]
+    [DataRow("/enrollments/waitlist")]
     public Task JwtKeyAndBothNumbersAreRequiredBeforeAnyChanges(string path) =>
         InClubAsync(async club =>
         {
