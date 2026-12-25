@@ -8,7 +8,14 @@ public class EnrollmentConfiguration : IEntityTypeConfiguration<Enrollment>
 {
     public void Configure(EntityTypeBuilder<Enrollment> builder)
     {
-        builder.ToTable("enrollments");
+        builder.ToTable("enrollments", table =>
+        {
+            table.HasCheckConstraint("ck_enrollments_seats", "seats > 0");
+            table.HasCheckConstraint("ck_enrollments_refund",
+                "(status = 'active' AND cancelled_at IS NULL AND refunded_visits IS NULL) " +
+                "OR (status = 'cancelled' AND cancelled_at IS NOT NULL AND refunded_visits IS NOT NULL " +
+                "AND refunded_visits IN (0, seats))");
+        });
 
         builder.HasKey(x => x.Id);
 
@@ -19,6 +26,11 @@ public class EnrollmentConfiguration : IEntityTypeConfiguration<Enrollment>
         builder.Property(x => x.Status).HasColumnName("status").IsRequired();
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone");
         builder.Property(x => x.CancelledAt).HasColumnName("cancelled_at").HasColumnType("timestamp with time zone");
+        builder.Property(x => x.RefundedVisits).HasColumnName("refunded_visits");
+
+        builder.HasIndex(x => x.ClassId);
+        builder.HasIndex(x => new { x.ClassId, x.UserId })
+            .IncludeProperties(x => x.Seats).HasFilter("status = 'active'");
 
         builder
             .HasOne<User>()

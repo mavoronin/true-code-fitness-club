@@ -25,6 +25,9 @@ public class ClassConfiguration : IEntityTypeConfiguration<Class>
             .WithMany()
             .HasForeignKey(x => x.RoomId);
 
+        builder.HasIndex(x => x.RoomId);
+        builder.HasIndex(x => new { x.StartsAt, x.Id }).HasFilter("NOT is_cancelled");
+        builder.HasIndex(x => new { x.RoomId, x.StartsAt, x.Id }).HasFilter("NOT is_cancelled");
         builder.HasQueryFilter(x => !x.IsCancelled);
     }
 }

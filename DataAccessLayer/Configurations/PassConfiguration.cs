@@ -8,7 +8,8 @@ public class PassConfiguration : IEntityTypeConfiguration<Pass>
 {
     public void Configure(EntityTypeBuilder<Pass> builder)
     {
-        builder.ToTable("passes");
+        builder.ToTable("passes", table =>
+            table.HasCheckConstraint("ck_passes_balance", "remaining_visits >= 0"));
 
         builder.HasKey(x => x.Id);
 
