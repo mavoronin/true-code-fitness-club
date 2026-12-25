@@ -17,4 +17,15 @@ public class EnrollmentRepository : GenericRepository<Enrollment>, IEnrollmentRe
             .Where(x => x.UserId == userId)
             .ToListAsync(ct);
     }
+
+    public Task<long?> GetOwnedClassIdAsync(long id, long userId, CancellationToken ct = default) =>
+        _dbSet.AsNoTracking().Where(x => x.Id == id && x.UserId == userId)
+            .Select(x => (long?)x.ClassId).SingleOrDefaultAsync(ct);
+
+    public Task<Enrollment?> GetOwnedAsync(long id, long userId, CancellationToken ct = default) =>
+        _dbSet.AsTracking().SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct);
+
+    public Task<long> CountActiveSeatsAsync(long classId, CancellationToken ct = default) =>
+        _dbSet.Where(x => x.ClassId == classId && x.Status == EnrollmentStatus.Active)
+            .SumAsync(x => (long)x.Seats, ct);
 }
