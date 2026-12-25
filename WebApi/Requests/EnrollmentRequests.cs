@@ -10,3 +10,9 @@ public sealed class CreateEnrollmentRequest
 
     public required int Seats { get; init; }
 }
+
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+public sealed class ChangeSeatsRequest
+{
+    public required int Seats { get; init; }
+}

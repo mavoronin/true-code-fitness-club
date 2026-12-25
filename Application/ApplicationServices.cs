@@ -1,5 +1,6 @@
 using Application.Analytics.GetRoomLoad;
 using Application.Enrollments;
+using Application.Enrollments.ChangeSeats;
 using Application.Enrollments.CreateEnrollment;
 using Application.Enrollments.GetEnrollment;
 using Application.Schedule.GetSchedule;
@@ -25,6 +26,7 @@ public static class ApplicationServices
         services.AddScoped<IdempotencyService>();
         services.AddScoped<WaitlistProcessor>();
         services.AddCommand<CreateEnrollmentCommand, EnrollmentCreated, CreateEnrollmentHandler>();
+        services.AddCommand<ChangeSeatsCommand, EnrollmentCard, ChangeSeatsHandler>();
         services.AddCommand<JoinWaitlistCommand, WaitlistJoined, JoinWaitlistHandler>();
         services.AddCommand<LeaveWaitlistCommand, WaitlistCancelled, LeaveWaitlistHandler>();
         services.AddQuery<GetScheduleQuery, SchedulePage, GetScheduleHandler>();

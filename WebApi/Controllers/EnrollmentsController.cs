@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net.Mime;
 using Application.Enrollments;
+using Application.Enrollments.ChangeSeats;
 using Application.Enrollments.CreateEnrollment;
 using Application.Enrollments.GetEnrollment;
 using Application.Shared;
@@ -43,5 +44,19 @@ public sealed class EnrollmentsController : BaseApiController
     {
         var command = new CreateEnrollmentCommand(CurrentUserId, body.ClassId, body.Seats, key, RequestedAt);
         return Respond(await handler.HandleAsync(command, ct), StatusCodes.Status201Created);
+    }
+
+    [HttpPost("{id}/seats")]
+    [ProducesResponseType<EnrollmentCard>(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict, MediaTypeNames.Application.ProblemJson)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status415UnsupportedMediaType, MediaTypeNames.Application.ProblemJson)]
+    public async Task<IActionResult> Resize(
+        [FromRoute] long id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow), Required] ChangeSeatsRequest body,
+        [FromServices] ICommandHandler<ChangeSeatsCommand, Result<EnrollmentCard>> handler,
+        CancellationToken ct)
+    {
+        var command = new ChangeSeatsCommand(CurrentUserId, id, body.Seats, RequestedAt);
+        return Respond(await handler.HandleAsync(command, ct));
     }
 }

@@ -19,6 +19,41 @@ public class LeaveWaitlistTests
     }
 
     [TestMethod]
+    public Task OnlyTheFirstDepartureRestartsIssuanceAndAFormerMemberCanJoinAgain() =>
+        InClubAsync(async club =>
+        {
+            var owner = await club.MemberAsync(101, 3);
+            var first = await club.MemberAsync(102, 3);
+            var middle = await club.MemberAsync(1, 1, admin: true);
+            var last = await club.MemberAsync(103, 1);
+            var session = await club.ClassAsync(3);
+            var booking = await BookAsync(owner, session, 3);
+            var firstId = await WaitAsync(first, session, 3);
+            var middleId = await WaitAsync(middle, session, 1);
+            await WaitAsync(last, session, 1);
+            await UpdatedAsync(owner.Client, $"/enrollments/{booking}/seats", new { seats = 2 });
+            await BookAsync(first, await club.ClassAsync(3), 3);
+
+            AssertLeft(await UpdatedAsync(middle.Client, Path(middleId)), middleId);
+            var states = await club.Db.WaitlistEntries.OrderBy(x => x.Id).Select(x => x.Status).ToArrayAsync();
+            states.ShouldBe(["waiting", "cancelled", "waiting"]);
+            (await club.BalanceAsync(last)).ShouldBe(1);
+
+            AssertLeft(await UpdatedAsync(first.Client, Path(firstId)), firstId);
+            var after = await club.Db.WaitlistEntries.OrderBy(x => x.Id).ToArrayAsync();
+            after.Select(x => x.Status).ShouldBe(["cancelled", "cancelled", "promoted"]);
+            after[2].EnrollmentId.ShouldNotBeNull();
+            (await club.BalanceAsync(last)).ShouldBe(0);
+            (await club.BalanceAsync(middle)).ShouldBe(1);
+            (await club.BalanceAsync(first)).ShouldBe(0);
+            var newId = await WaitAsync(middle, session, 1);
+            newId.ShouldNotBe(middleId);
+            var snapshot = await club.SnapshotAsync();
+            AssertLeft(await UpdatedAsync(middle.Client, Path(middleId)), middleId);
+            (await club.SnapshotAsync()).ShouldBe(snapshot);
+        });
+
+    [TestMethod]
     public Task OnlyTheOwnerCanLeaveAndAllTerminalReasonsExceptPromotionArePreserved() =>
         InClubAsync(async club =>
         {
@@ -42,5 +77,30 @@ public class LeaveWaitlistTests
                 AssertLeft(await UpdatedAsync(member.Client, Path(id)), id);
                 (await club.SnapshotAsync()).ShouldBe(before);
             }
+        });
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public Task LeavingBeforePeriodicCleanupOfACancelledOrStartedClassCannotIssueSeats(bool cancelled) =>
+        InClubAsync(async club =>
+        {
+            var owner = await club.MemberAsync(101, 2);
+            var first = await club.MemberAsync(102, 2);
+            var second = await club.MemberAsync(103, 1);
+            var session = await club.ClassAsync(2);
+            var booking = await BookAsync(owner, session, 2);
+            var id = await WaitAsync(first, session, 2);
+            await WaitAsync(second, session, 1);
+            await UpdatedAsync(owner.Client, $"/enrollments/{booking}/seats", new { seats = 1 });
+            var startsAt = cancelled ? session.StartsAt : club.Now;
+            await club.Db.Classes.Where(x => x.Id == session.Id).ExecuteUpdateAsync(update => update
+                .SetProperty(x => x.StartsAt, startsAt).SetProperty(x => x.IsCancelled, cancelled));
+
+            AssertLeft(await UpdatedAsync(first.Client, Path(id)), id);
+            var states = await club.Db.WaitlistEntries.OrderBy(x => x.Id).Select(x => x.Status).ToArrayAsync();
+            states.ShouldBe(["cancelled", "waiting"]);
+            (await club.Db.Enrollments.SingleAsync(x => x.ClassId == session.Id)).Id.ShouldBe(booking);
+            (await club.BalanceAsync(second)).ShouldBe(1);
         });
 }
